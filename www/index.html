@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>J.A.R.V.I.S.</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Roboto, sans-serif; }
+        body {
+            background-color: #050a14;
+            color: #00f3ff;
+            display: flex;
+            flex-direction: column;
+            height: 100dvh;
+            width: 100%;
+            justify-content: space-between;
+            overflow: hidden;
+        }
+        header {
+            text-align: center;
+            padding: 14px;
+            border-bottom: 1px solid rgba(0, 243, 255, 0.25);
+            letter-spacing: 5px;
+            font-weight: bold;
+            font-size: 1.2rem;
+            text-shadow: 0 0 12px #00f3ff;
+            flex-shrink: 0;
+        }
+        .core-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 12px 0;
+            flex-shrink: 0;
+        }
+        .arc-reactor {
+            width: 105px;
+            height: 105px;
+            border-radius: 50%;
+            border: 4px solid #00f3ff;
+            box-shadow: 0 0 25px #00f3ff, inset 0 0 20px #00f3ff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        .arc-reactor.vigilia {
+            border-color: #00ff88;
+            box-shadow: 0 0 30px #00ff88, inset 0 0 20px #00ff88;
+        }
+        .arc-reactor.ouvindo {
+            border-color: #ff2a5f;
+            box-shadow: 0 0 40px #ff2a5f, inset 0 0 25px #ff2a5f;
+            transform: scale(1.1);
+        }
+        .arc-inner {
+            width: 52px;
+            height: 52px;
+            border-radius: 50%;
+            background: radial-gradient(circle, #ffffff 10%, #00f3ff 60%, transparent 100%);
+            animation: pulse 2s infinite;
+        }
+        .status-text {
+            margin-top: 10px;
+            font-size: 0.78rem;
+            color: rgba(0, 243, 255, 0.85);
+            letter-spacing: 1px;
+            text-align: center;
+            padding: 0 12px;
+        }
+        @keyframes pulse {
+            0% { transform: scale(0.95); opacity: 0.8; }
+            50% { transform: scale(1.06); opacity: 1; }
+            100% { transform: scale(0.95); opacity: 0.8; }
+        }
+        #chat-box {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            padding: 12px 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .msg {
+            max-width: 85%;
+            padding: 10px 14px;
+            border-radius: 14px;
+            font-size: 0.92rem;
+            line-height: 1.45;
+            word-wrap: break-word;
+            white-space: pre-line;
+        }
+        .msg.user {
+            align-self: flex-end;
+            background: rgba(0, 243, 255, 0.16);
+            border: 1px solid #00f3ff;
+            color: #ffffff;
+        }
+        .msg.jarvis {
+            align-self: flex-start;
+            background: rgba(10, 25, 47, 0.92);
+            border: 1px solid rgba(0, 243, 255, 0.45);
+            color: #00f3ff;
+        }
+        .controls {
+            display: flex;
+            padding: 10px 12px;
+            gap: 8px;
+            background: #081121;
+            border-top: 1px solid rgba(0, 243, 255, 0.25);
+            flex-shrink: 0;
+        }
+        input {
+            flex: 1;
+            min-width: 0;
+            padding: 11px 14px;
+            border-radius: 25px;
+            border: 1px solid #00f3ff;
+            background: #050a14;
+            color: #fff;
+            outline: none;
+            font-size: 0.95rem;
+        }
+        button {
+            padding: 11px 16px;
+            border-radius: 25px;
+            border: none;
+            background: #00f3ff;
+            color: #050a14;
+            font-weight: bold;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        button.mic-btn {
+            background: #ff2a5f;
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+    <header>J.A.R.V.I.S.</header>
+    
+    <div class="core-container">
+        <div class="arc-reactor" id="reactor" onclick="alternarEscuta()">
+            <div class="arc-inner"></div>
+        </div>
+        <div class="status-text" id="status">ESCREVA ABAIXO OU TOQUE NO REATOR PARA VOZ</div>
+    </div>
+
+    <div id="chat-box">
+        <div class="msg jarvis">Jarvis pronto. Pergunte qualquer coisa aqui embaixo ou ative a voz no reator.</div>
+    </div>
+
+    <div class="controls">
+        <input type="text" id="texto-input" placeholder="Digite sua pergunta..." onkeypress="if(event.key==='Enter') enviarTexto()">
+        <button onclick="enviarTexto()">Enviar</button>
+        <button class="mic-btn" onclick="alternarEscuta()">🎤</button>
+    </div>
+
+    <script>
+        const GEMINI_API_KEY = "AIzaSyBy5CBItl74cMcw_po5sxBt1mdEeYeWgLo";
+
+        const chatBox = document.getElementById('chat-box');
+        const input = document.getElementById('texto-input');
+        const reactor = document.getElementById('reactor');
+        const statusText = document.getElementById('status');
+
+        let modoEscutaAtivo = false;
+        let recognition = null;
+        let estaFalando = false;
+        let aguardandoComando = false;
+
+        function tocarSomAtivacao() {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(580, ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(920, ctx.currentTime + 0.15);
+                gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.2);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.2);
+            } catch (e) {}
+        }
+
+        function adicionarMensagem(texto, remetente) {
+            const div = document.createElement('div');
+            div.className = 'msg ' + remetente;
+            div.innerText = texto;
+            chatBox.appendChild(div);
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        function falar(texto) {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                const fala = new SpeechSynthesisUtterance(texto);
+                fala.lang = 'pt-BR';
+                fala.rate = 1.05;
+
+                fala.onstart = () => {
+                    estaFalando = true;
+                    if (recognition) {
+                        try { recognition.stop(); } catch (e) {}
+                    }
+                };
+                fala.onend = () => {
+                    estaFalando = false;
+                    if (modoEscutaAtivo) iniciarReconhecimento();
+                };
+
+                window.speechSynthesis.speak(fala);
+            }
+        }
+
+        async function responderComIAOuBusca(pergunta) {
+            // 1. Tenta responder direto com Gemini
+            try {
+                const respostaAPI = await fetch(
+                    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
+                    {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{
+                                parts: [{
+                                    text: `Você é o J.A.R.V.I.S., assistente direto e útil em português do Brasil. Responda diretamente à pergunta do usuário (se for receita, dê o passo a passo curto e prático; se for dúvida, responda direto sem enrolar). Pergunta: ${pergunta}`
+                                }]
+                            }]
+                        })
+                    }
+                );
+
+                if (respostaAPI.ok) {
+                    const dados = await respostaAPI.json();
+                    const texto = dados?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (texto) {
+                        return { resposta: texto.replace(/\*/g, '').trim(), acao: null };
+                    }
+                }
+            } catch (e) {
+                console.log("Falha Gemini:", e);
+            }
+
+            // 2. Se Gemini falhar, tenta resumo na Wikipédia em PT antes de abrir Google
+            try {
+                const termo = pergunta
+                    .replace(/me ensina|me ensine|como fazer|o que é|oque é|quem é|quem foi/gi, "")
+                    .replace(/[?!.,]/g, "")
+                    .trim();
+
+                if (termo) {
+                    const urlWiki = `https://pt.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(termo)}`;
+                    const resWiki = await fetch(urlWiki);
+                    if (resWiki.ok) {
+                        const dadosWiki = await resWiki.json();
+                        if (dadosWiki.extract && dadosWiki.type !== "disambiguation") {
+                            const resumo = dadosWiki.extract.split(". ").slice(0, 3).join(". ") + ".";
+                            return { resposta: resumo, acao: null };
+                        }
+                    }
+                }
+            } catch (e) {}
+
+            // 3. Só em último caso responde sem abrir aba nova forçada
+            return {
+                resposta: `Não consegui conectar à IA agora para "${pergunta}". Verifique sua internet ou chave de API.`,
+                acao: null
+            };
+        }
+
+        async function processarComando(texto, exigirJarvisNaFala = false) {
+            let limpo = texto.trim();
+
+            if (exigirJarvisNaFala) {
+                const temJarvisInicio = /^(ei\s+|oi\s+|olá\s+|ola\s+)?(jarvis|jarbas|javis|já vis)/i.test(limpo);
+                if (!temJarvisInicio && !aguardandoComando) {
+                    return null;
+                }
+                limpo = limpo.replace(/^(ei\s+|oi\s+|olá\s+|ola\s+)?(jarvis|jarbas|javis|já vis)[,.\s]*/i, "").trim();
+            } else {
+                limpo = limpo.replace(/^(ei\s+|oi\s+|olá\s+|ola\s+)?(jarvis|jarbas|javis|já vis)[,.\s]*/i, "").trim();
+            }
+
+            const cmd = limpo.toLowerCase();
+
+            if (!cmd) {
+                aguardandoComando = true;
+                reactor.classList.add('ouvindo');
+                statusText.innerText = "POIS NÃO? PODE FALAR...";
+                return { resposta: "Pois não?", acao: null };
+            }
+
+            aguardandoComando = false;
+            reactor.classList.remove('ouvindo');
+
+            if (cmd.includes("hora") || cmd.includes("horas")) {
+                const agora = new Date();
+                const horaFormatada = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+                return { resposta: `Agora são ${horaFormatada}.`, acao: null };
+            }
+
+            if (cmd.includes("dia") || cmd.includes("data")) {
+                const hoje = new Date().toLocaleDateString('pt-BR');
+                return { resposta: `Hoje é dia ${hoje}.`, acao: null };
+            }
+
+            if (cmd.includes("youtube") || cmd.includes("tocar") || cmd.includes("vídeo") || cmd.includes("video")) {
+                const busca = cmd.replace(/abrir|abra|no youtube|youtube|tocar|procurar|pesquisar|vídeo|video/gi, "").trim();
+                if (busca) {
+                    return {
+                        resposta: `Buscando ${busca} no YouTube.`,
+                        acao: `https://www.youtube.com/results?search_query=${encodeURIComponent(busca)}`
+                    };
+                }
+                return { resposta: "Abrindo o YouTube.", acao: "https://www.youtube.com" };
+            }
+
+            if (cmd.includes("whatsapp") || cmd.includes("zap")) {
+                return { resposta: "Abrindo o WhatsApp.", acao: "https://wa.me/" };
+            }
+
+            if (cmd.includes("instagram") || cmd.includes("insta")) {
+                return { resposta: "Abrindo o Instagram.", acao: "https://www.instagram.com" };
+            }
+
+            return await responderComIAOuBusca(limpo);
+        }
+
+        async function executarAcao(textoOriginal, exigirJarvisNaFala = false) {
+            const resultado = await processarComando(textoOriginal, exigirJarvisNaFala);
+            if (!resultado) {
+                statusText.innerText = 'IGNORADO (DIGA "JARVIS" NO INÍCIO)';
+                return;
+            }
+
+            adicionarMensagem(textoOriginal, 'user');
+            statusText.innerText = "RESPONDENDO...";
+            adicionarMensagem(resultado.resposta, 'jarvis');
+            falar(resultado.resposta);
+            statusText.innerText = modoEscutaAtivo
+                ? 'ESCUTA ATIVA — DIGA "JARVIS" NO INÍCIO'
+                : 'ESCREVA ABAIXO OU TOQUE NO REATOR PARA VOZ';
+
+            if (resultado.acao) {
+                setTimeout(() => { window.open(resultado.acao, '_blank'); }, 1200);
+            }
+        }
+
+        function enviarTexto() {
+            if (!input.value.trim()) return;
+            const texto = input.value;
+            input.value = '';
+            executarAcao(texto, false);
+        }
+
+        function alternarEscuta() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) {
+                statusText.innerText = "VOZ NÃO DISPONÍVEL AQUI — USE O CAMPO DE TEXTO";
+                input.focus();
+                return;
+            }
+
+            if (modoEscutaAtivo) {
+                modoEscutaAtivo = false;
+                if (recognition) {
+                    try { recognition.stop(); } catch (e) {}
+                }
+                reactor.classList.remove('vigilia', 'ouvindo');
+                statusText.innerText = "VOZ PAUSADA — TOQUE NO REATOR PARA ATIVAR";
+                return;
+            }
+
+            modoEscutaAtivo = true;
+            iniciarReconhecimento();
+        }
+
+        function iniciarReconhecimento() {
+            if (!modoEscutaAtivo || estaFalando) return;
+
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) return;
+
+            recognition = new SpeechRecognition();
+            recognition.lang = 'pt-BR';
+            recognition.continuous = false;
+            recognition.interimResults = false;
+
+            recognition.onstart = () => {
+                reactor.classList.add('vigilia');
+                if (!aguardandoComando) {
+                    statusText.innerText = 'ESCUTA ATIVA — DIGA "JARVIS" NO INÍCIO';
+                }
+            };
+
+            recognition.onresult = (event) => {
+                const falado = event.results[0][0].transcript.trim();
+                const chamouJarvis = /^(ei\s+|oi\s+|olá\s+|ola\s+)?(jarvis|jarbas|javis|já vis)/i.test(falado);
+
+                if (chamouJarvis || aguardandoComando) {
+                    tocarSomAtivacao();
+                    reactor.classList.add('ouvindo');
+                }
+                executarAcao(falado, true);
+            };
+
+            recognition.onend = () => {
+                if (modoEscutaAtivo && !estaFalando) {
+                    setTimeout(() => iniciarReconhecimento(), 500);
+                }
+            };
+
+            recognition.onerror = (e) => {
+                if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+                    modoEscutaAtivo = false;
+                    reactor.classList.remove('vigilia', 'ouvindo');
+                    statusText.innerText = "MICROFONE BLOQUEADO NO NAVEGADOR — USE TEXTO OU GERE O APK";
+                }
+            };
+
+            try {
+                recognition.start();
+            } catch (e) {}
+        }
+    </script>
+</body>
+</html>
