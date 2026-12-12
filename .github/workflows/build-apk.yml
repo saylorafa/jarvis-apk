@@ -15,12 +15,17 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Sync Capacitor if present
+        run: |
+          if [ -f package.json ]; then
+            npm install
+            npx cap sync android
+          fi
       - name: Build Debug APK
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: jarvis-apk
